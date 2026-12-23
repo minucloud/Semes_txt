@@ -1,10 +1,10 @@
 @echo off
 chcp 65001 > nul
-rem 윈도우에서 HarnessCheck.exe 직접 만들기 (파이썬 3.10 이상 필요)
-rem   build_exe.bat  ->  dist\HarnessCheck.exe
-python -m pip install --upgrade pip
 python -m pip install -r requirements.txt pyinstaller
-python -m PyInstaller --noconfirm --clean HarnessCheck.spec
-echo.
-echo Done: dist\HarnessCheck.exe
+if errorlevel 1 exit /b 1
+python -m unittest discover -s tests -p "test_parts_collect.py"
+if errorlevel 1 exit /b 1
+python -m PyInstaller --noconfirm --clean --onefile --windowed --name PartsCollector --collect-all tkinterdnd2 --add-data "coordinates.py;." parts_collect.py
+if errorlevel 1 exit /b 1
+echo Done: dist\PartsCollector.exe
 pause
