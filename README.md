@@ -11,13 +11,13 @@ Python 3.10 이상:
     python -m pip install -r requirements.txt
     python parts_collect.py
 
-1. PDF 추가로 여러 PDF를 선택하거나 폴더 추가로 하위 폴더까지 한꺼번에 불러옵니다. 파일/폴더를 목록에 드래그해도 됩니다.
-2. 필요하면 동일 부품 행 중복 제거 옵션을 선택합니다. 기본은 모든 행 유지입니다.
+1. PDF 대량 선택으로 폴더를 고른 뒤 목록에서 Ctrl/Shift 또는 전체 선택으로 원하는 PDF를 추가합니다. 폴더 전체 추가는 하위 폴더까지 모두 읽습니다. 파일/폴더 드래그 및 여러 번 추가도 가능합니다. 프로그램에서 정한 PDF 개수 상한은 없습니다.
+2. 기본은 동일 부품을 한 행으로 통합하고 등장한 PDF 개수가 많은 순서로 정렬합니다. 원본 행을 모두 보존하려면 중복 제거 체크를 해제합니다.
 3. Part List 추출 및 Excel 저장을 눌러 결과 파일 위치를 선택합니다.
 
 ## 결과 Excel
 
-PART_LIST 시트에는 TYPE, SPECIFICATION, MAKER 세 열만 저장됩니다.
+PART_LIST 시트에는 TYPE, SPECIFICATION, MAKER, PDF_COUNT 네 열을 저장합니다. PDF_COUNT는 세 값이 모두 동일한 품목이 등장한 서로 다른 PDF 파일 개수입니다. 한 PDF 안에서 같은 품목이 여러 행 또는 페이지에 나오더라도 1로 계산합니다. 같은 경로의 PDF를 여러 번 추가해도 한 파일로 처리하며, 경로가 다른 파일은 별개로 계산합니다. 추출에 실패한 페이지의 품목은 집계할 수 없습니다.
 품번의 앞자리 0과 문자 표기를 그대로 유지합니다. 세 열이 전부 빈 행은 제외합니다.
 중복 제거 옵션은 세 열의 문자열이 모두 같은 행만 제거하며, 같은 품번이라도 제조사 또는 유형이 다르면 남깁니다.
 
@@ -28,7 +28,7 @@ ERRORS 시트에는 읽지 못한 PDF 파일명, 페이지 번호, 오류 이유
 ## 명령줄 / 테스트 / Windows exe
 
     python parts_collect.py "도면폴더" -o "부품목록.xlsx"
-    python parts_collect.py "도면1.pdf" "도면2.pdf" -o "부품목록.xlsx" --deduplicate
+    python parts_collect.py "도면1.pdf" "도면2.pdf" -o "부품목록.xlsx" --keep-duplicates
     python -m unittest discover -s tests -p "test_parts_collect.py"
 
 Windows에서 build_exe.bat을 실행하면 dist/PartsCollector.exe가 생성됩니다.

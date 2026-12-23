@@ -6,7 +6,7 @@ from pathlib import Path
 import pymupdf
 from openpyxl import load_workbook
 
-from parts_collect import COLUMNS, collect, save_excel
+from parts_collect import EXCEL_COLUMNS, collect, save_excel
 
 
 def draw_table(page, rows, dx=0, dy=0):
@@ -41,7 +41,7 @@ class CollectorTest(unittest.TestCase):
             (p / "broken.pdf").write_bytes(b"not a PDF")
             expected = [("WIRE", "00123", "ILSAN"), ("PIN", "=1+1", "TE"),
                         ("HOOD", "ABC-123", "HARTING")]
-            raw = collect([p, p / "a.pdf"])
+            raw = collect([p, p / "a.pdf"], deduplicate=False)
             self.assertEqual(raw.files, 3)
             self.assertEqual(raw.successful_files, 1)
             self.assertEqual(len(raw.rows), 4)
@@ -49,17 +49,51 @@ class CollectorTest(unittest.TestCase):
             result = collect([p], deduplicate=True)
             self.assertEqual(result.rows, expected)
             self.assertEqual(result.duplicates, 1)
+            self.assertEqual(result.pdf_counts, {row: 1 for row in expected})
+            self.assertEqual(raw.pdf_counts, result.pdf_counts)
             output = save_excel(result, p / "result.xlsx")
             with_workbook = load_workbook(output)
             try:
                 sheet = with_workbook["PART_LIST"]
-                self.assertEqual(tuple(c.value for c in sheet[1]), COLUMNS)
-                self.assertEqual(list(sheet.values)[1:], expected)
+                self.assertEqual(tuple(c.value for c in sheet[1]), EXCEL_COLUMNS)
+                self.assertEqual(list(sheet.values)[1:], [(*row, 1) for row in expected])
+                self.assertEqual(sheet["D2"].data_type, "n")
                 self.assertEqual(sheet["B2"].data_type, "s")
                 self.assertEqual(sheet["B3"].data_type, "s")
                 self.assertEqual(with_workbook["ERRORS"].max_row, 3)
             finally:
                 with_workbook.close()
+
+    def test_many_pdfs_and_distinct_file_count(self):
+        with tempfile.TemporaryDirectory() as folder:
+            p = Path(folder)
+            common = ("WIRE", "00123", "ILSAN")
+            other = ("WIRE", "00123", "OTHER")
+            with pymupdf.open() as doc:
+                for _ in range(2):
+                    draw_table(doc.new_page(width=841.89, height=595.28),
+                               [("1", *common, "1", ""), ("2", *common, "2", "")])
+                data = doc.tobytes()
+            for index in range(40):
+                (p / f"{index:02}.pdf").write_bytes(data)
+            with pymupdf.open() as doc:
+                draw_table(doc.new_page(width=841.89, height=595.28),
+                           [("1", *other, "1", "")])
+                doc.save(p / "other.pdf")
+            result = collect([p, p / "00.pdf"])
+            self.assertEqual(result.files, 41)
+            self.assertEqual(result.successful_files, 41)
+            self.assertEqual(result.issues, [])
+            self.assertEqual(result.rows, [common, other])
+            self.assertEqual(result.pdf_counts, {common: 40, other: 1})
+            self.assertEqual(result.duplicates, 159)
+            output = save_excel(result, p / "count.xlsx")
+            book = load_workbook(output)
+            try:
+                self.assertEqual(list(book["PART_LIST"].values),
+                                 [EXCEL_COLUMNS, (*common, 40), (*other, 1)])
+            finally:
+                book.close()
 
 
 if __name__ == "__main__":

@@ -18,6 +18,7 @@ from coordio import load_coordinates
 from partlist import PartListNotFound, find_part_list, vector_segments, _merge
 
 COLUMNS = ("TYPE", "SPECIFICATION", "MAKER")
+EXCEL_COLUMNS = (*COLUMNS, "PDF_COUNT")
 ALIASES = {
     "TYPE": {"type"},
     "SPECIFICATION": {"specification", "spec"},
@@ -141,9 +142,10 @@ class BatchResult:
     issues: list[tuple[str, int | None, str]] = field(default_factory=list)
     successful_files: int = 0
     duplicates: int = 0
+    pdf_counts: dict[tuple[str, str, str], int] = field(default_factory=dict)
 
 
-def collect(inputs, *, deduplicate=False, progress=None, reference=None):
+def collect(inputs, *, deduplicate=True, progress=None, reference=None):
     paths = pdf_paths(inputs)
     if not paths:
         raise ValueError("선택된 PDF가 없습니다.")
@@ -157,6 +159,7 @@ def collect(inputs, *, deduplicate=False, progress=None, reference=None):
         if progress:
             progress(index, len(paths), str(path))
         success = False
+        file_rows = set()  # 같은 PDF의 여러 행/페이지는 한 번만 집계한다.
         try:
             with pymupdf.open(str(path)) as doc:
                 if doc.needs_pass:
@@ -171,6 +174,7 @@ def collect(inputs, *, deduplicate=False, progress=None, reference=None):
                         continue
                     success = True
                     for row in rows:
+                        file_rows.add(row)
                         if deduplicate and row in seen:
                             result.duplicates += 1
                             continue
@@ -179,8 +183,13 @@ def collect(inputs, *, deduplicate=False, progress=None, reference=None):
                         result.rows.append(row)
         except Exception as exc:
             result.issues.append((str(path), None, str(exc)))
+        for row in file_rows:
+            result.pdf_counts[row] = result.pdf_counts.get(row, 0) + 1
         if success:
             result.successful_files += 1
+    if deduplicate:
+        # 등장한 PDF가 많은 품목부터. 동률은 최초 발견 순서를 유지한다.
+        result.rows.sort(key=lambda row: -result.pdf_counts[row])
     return result
 
 
@@ -210,10 +219,11 @@ def save_excel(result, output):
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = "PART_LIST"
-    setup_sheet(sheet, COLUMNS, (28, 70, 35))
+    setup_sheet(sheet, EXCEL_COLUMNS, (28, 70, 35, 16))
     for index, row in enumerate(result.rows, 2):
         for col, value in enumerate(row, 1):
             write_text(sheet.cell(index, col), value)
+        sheet.cell(index, 4, result.pdf_counts[row]).number_format = "0"
     sheet.auto_filter.ref = sheet.dimensions
 
     if result.issues:
@@ -243,7 +253,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inputs", nargs="*", help="PDF 또는 폴더")
     parser.add_argument("-o", "--output", help="결과 .xlsx 경로")
-    parser.add_argument("--deduplicate", action="store_true", help="세 값이 모두 같은 행 제거")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--deduplicate", dest="deduplicate", action="store_true", help="같은 품목을 한 줄로 통합 (기본)")
+    mode.add_argument("--keep-duplicates", dest="deduplicate", action="store_false", help="모든 원본 행 유지")
+    parser.set_defaults(deduplicate=True)
     args = parser.parse_args(argv)
     if not args.output:
         from parts_collect_app import launch
