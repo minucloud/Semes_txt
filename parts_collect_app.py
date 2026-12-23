@@ -111,6 +111,12 @@ class CollectorApp:
             self.listbox.dnd_bind("<<Drop>>", self.on_drop)
         self.count = tk.StringVar(value="PDF 0개")
         ttk.Label(panel, textvariable=self.count).pack(anchor="w")
+        setup = ttk.Button(panel, text="Part List 좌표 설정 / 미리보기", command=self.setup_reference)
+        setup.pack(anchor="w", pady=(6, 2))
+        self.buttons.append(setup)
+        self.reference_status = tk.StringVar()
+        ttk.Label(panel, textvariable=self.reference_status, wraplength=720).pack(anchor="w")
+        self.refresh_reference()
         self.dedup = tk.BooleanVar(value=deduplicate)
         self.check = ttk.Checkbutton(panel, text="같은 품목은 한 줄로 통합하고 PDF_COUNT 내림차순으로 정렬 (권장)",
                                      variable=self.dedup)
@@ -122,6 +128,25 @@ class CollectorApp:
         self.save = ttk.Button(panel, text="Part List 추출 및 Excel 저장", command=self.start)
         self.save.pack(anchor="e")
         self.add(initial)
+
+    def refresh_reference(self):
+        from coordio import COORD_FILE, load_coordinates
+        try:
+            reference = load_coordinates().get("part list")
+            if reference:
+                origin = "사용자 설정" if Path(COORD_FILE).exists() else "내장 기본 좌표"
+                self.reference_status.set(f"{origin}: {reference.get('source', 'Part List')} / {reference.get('page', 1)}쪽")
+            else:
+                self.reference_status.set("Part List 기준 좌표 없음 — 대표 PDF로 설정하세요.")
+        except Exception as exc:
+            self.reference_status.set(f"좌표 읽기 실패: {exc}")
+
+    def setup_reference(self):
+        from parts_reference_app import ReferenceWindow
+        selected = self.listbox.curselection()
+        path = self.paths[selected[0]] if selected else (self.paths[0] if self.paths else None)
+        window = ReferenceWindow(self.root, path, on_saved=self.refresh_reference)
+        self.root.wait_window(window)
 
     def add(self, inputs):
         if self.busy:

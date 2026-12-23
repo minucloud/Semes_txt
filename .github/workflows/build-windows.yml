@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: parts-collector-windows-main
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: windows-latest
@@ -36,6 +40,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$GITHUB_SHA" ]; then
+            echo "Skipping stale build"
+            exit 0
+          fi
           gh release delete latest --yes --cleanup-tag || true
           gh release create latest PartsCollector-windows.zip \
             --target "$GITHUB_SHA" \

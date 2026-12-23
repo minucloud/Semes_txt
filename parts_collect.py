@@ -97,24 +97,56 @@ def table_rows(table):
     return rows
 
 
-def extract_page(page, reference):
+def make_part_list_reference(page, rect, source=""):
+    """좌표 수집기의 coordinates.py 형식과 호환되는 Part List 제목 줄 좌표."""
+    rect = pymupdf.Rect(rect).normalize()
+    bounds = (page.rect * page.derotation_matrix).normalize()
+    if rect.is_empty or rect.width < 5 or rect.height < 2 or not bounds.contains(rect):
+        raise ValueError("PDF 안에서 Part List 제목 줄 전체를 사각형으로 지정하세요.")
+    w, h = bounds.width, bounds.height
+    return {
+        "type": "rect", "page": page.number + 1,
+        "rect": tuple(rect),
+        "norm": (rect.x0 / w, rect.y0 / h, rect.x1 / w, rect.y1 / h),
+        "page_size": (w, h), "page_rotation": page.rotation,
+        "source": Path(source).name, "memo": "Part List 제목 줄 (TYPE / SPECIFICATION / MAKER)",
+    }
+
+
+def detect_table(page, reference, *, allow_auto=True):
+    """배치 추출과 좌표 미리보기가 동일한 검출/헤더 검증 함수를 사용한다."""
     words = page.get_text("words")
     if not words:
         raise PartListNotFound("텍스트가 없습니다. 이미지/스캔 PDF는 OCR이 필요합니다.")
     fixed = reference_rect(page, reference)
     errors = []
-    candidates = [fixed]
-    for candidate in named_headers(page, words):
-        if not any(all(abs(a - b) < 0.5 for a, b in zip(candidate, prior))
-                   for prior in candidates):
-            candidates.append(candidate)
-    # 빠른 벡터 방식부터 시도한 다음 기존 래스터 선 검출을 사용한다.
-    for candidate, raster in [(r, False) for r in candidates] + [(fixed, True)]:
-        try:
-            return table_rows(find_part_list(page, candidate, allow_raster=raster))
-        except PartListNotFound as exc:
-            errors.append(str(exc))
-    raise PartListNotFound(errors[-1] if errors else "Part List를 찾지 못했습니다.")
+
+    def attempt(candidate, raster):
+        table = find_part_list(page, candidate, allow_raster=raster)
+        rows = table_rows(table)
+        return table, rows
+
+    try:
+        return attempt(fixed, False)
+    except PartListNotFound as exc:
+        errors.append(str(exc))
+    if allow_auto:
+        for candidate in named_headers(page, words):
+            if all(abs(a - b) < 0.5 for a, b in zip(candidate, fixed)):
+                continue
+            try:
+                return attempt(candidate, False)
+            except PartListNotFound as exc:
+                errors.append(str(exc))
+    try:
+        return attempt(fixed, True)
+    except PartListNotFound as exc:
+        errors.append(str(exc))
+    raise PartListNotFound(errors[-1])
+
+
+def extract_page(page, reference):
+    return detect_table(page, reference)[1]
 
 
 def pdf_paths(inputs):

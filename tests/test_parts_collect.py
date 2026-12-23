@@ -6,7 +6,8 @@ from pathlib import Path
 import pymupdf
 from openpyxl import load_workbook
 
-from parts_collect import EXCEL_COLUMNS, collect, save_excel
+from parts_collect import EXCEL_COLUMNS, collect, save_excel, detect_table, make_part_list_reference, reference_rect
+from coordio import save_coordinates, load_coordinates
 
 
 def draw_table(page, rows, dx=0, dy=0):
@@ -94,6 +95,25 @@ class CollectorTest(unittest.TestCase):
                                  [EXCEL_COLUMNS, (*common, 40), (*other, 1)])
             finally:
                 book.close()
+
+    def test_reference_preview_and_persistence(self):
+        with tempfile.TemporaryDirectory() as folder, pymupdf.open() as doc:
+            path = Path(folder) / "coordinates.py"
+            page = doc.new_page(width=841.89, height=595.28)
+            draw_table(page, [("1", "WIRE", "00123", "ILSAN", "1", "")], dx=-100, dy=-75)
+            header = pymupdf.Rect(331.04, 422.44, 708.21, 431.69)
+            ref = make_part_list_reference(page, header, "representative.pdf")
+            table, rows = detect_table(page, ref, allow_auto=False)
+            self.assertEqual(rows, [("WIRE", "00123", "ILSAN")])
+            self.assertEqual(len(table.row_rects), 1)
+            snapped = make_part_list_reference(page, table.header_rect, "representative.pdf")
+            save_coordinates({"part list": snapped}, str(path))
+            saved = load_coordinates(str(path))["part list"]
+            self.assertEqual(saved, snapped)
+            page.set_rotation(90)
+            _, again = detect_table(page, saved, allow_auto=False)
+            self.assertEqual(again, rows)
+            self.assertEqual(tuple(reference_rect(page, saved)), tuple(table.header_rect))
 
 
 if __name__ == "__main__":
